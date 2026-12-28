@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: table-tennis-marcus
+    runtime: node
+    plan: free
+    region: ohio
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 22.12.0
+      # Optional: set DATABASE_URL to a Postgres connection string to keep online
+      # profiles and ratings across restarts. Without it they live in a file that
+      # Render's free plan clears on each deploy or sleep.

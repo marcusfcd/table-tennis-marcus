@@ -1,0 +1,23 @@
+{
+  "name": "table-tennis-world-tour",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server/index.js",
+    "dev": "node build.mjs && node server/index.js",
+    "test": "node test/sim.mjs && node test/online.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.13.1",
+    "three": "^0.170.0",
+    "ws": "^8.18.0",
+    "@fontsource/barlow": "^6.0.1",
+    "@fontsource/barlow-condensed": "^6.0.1",
+    "esbuild": "^0.24.0"
+  }
+}

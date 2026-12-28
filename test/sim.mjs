@@ -1,0 +1,8 @@
+import { Match, rng } from '../shared/match.js'; import { AI, tick } from '../shared/ai.js'; import { ROSTER } from '../shared/data.js';
+export function play(l0, l1, seed, r0 = null, r1 = null, o = {}) { const m = new Match({ bestOf: 1, seed, first: seed % 2, players: [r0 && { paddle: r0.paddle }, r1 && { paddle: r1.paddle }], ...o }); const R = rng(seed + 5), a = [[0, new AI(l0, r0?.ai, R)], [1, new AI(l1, r1?.ai, R)]]; a.forEach(([i, x]) => x.attach(m.P[i])); const ev = []; let n = 0; while (m.phase !== 'over' && n++ < 60 * 900) ev.push(...tick(m, 1 / 60, a)); return { m, ev }; }
+if (process.argv[1].endsWith('sim.mjs')) {
+  const t0 = Date.now(); console.log('mirror: lvl  rally(avg,max) why kinds maxkmh');
+  for (let l = 1; l <= 8; l++) { let r = [], why = {}, kinds = {}, mx = 0, lets = 0, q = []; for (let s = 0; s < 8; s++) { const { m, ev } = play(l, l, s); for (const e of ev) { if (e.k === 'point') { r.push(e.rally); why[e.why] = (why[e.why] || 0) + 1; } if (e.k === 'hit') { kinds[e.kind] = (kinds[e.kind] || 0) + 1; mx = Math.max(mx, e.speed); q.push(e.q); } if (e.k === 'let') lets++; } } console.log(l, (r.reduce((a, b) => a + b, 0) / r.length).toFixed(1), Math.max(...r), JSON.stringify(why), JSON.stringify(kinds), (mx * 3.6).toFixed(0), 'let', lets, 'q', (q.reduce((a, b) => a + b, 0) / q.length).toFixed(2)); }
+  console.log('win% of level l+1 over l, and l+2 over l'); for (let l = 1; l < 8; l++) { let w = 0, w2 = 0; for (let s = 0; s < 16; s++) { w += play(l, l + 1, s).m.winner; if (l < 7) w2 += play(l, l + 2, s + 50).m.winner; } console.log(l, (w / 16 * 100).toFixed(0), (w2 / 16 * 100).toFixed(0)); }
+  console.log(Date.now() - t0, 'ms');
+}

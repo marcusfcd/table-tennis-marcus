@@ -1,0 +1,33 @@
+// Online play: socket, clock sync, and a match view that predicts locally and corrects to the server.
+import { stepBall, DT, copyBall } from '../shared/physics.js'; import { store } from './store.js';
+const flip = (a, s) => s ? [-a[0], a[1], -a[2]] : a;
+export class Net {
+  constructor(on) { this.on = on; this.ws = null; this.rtt = null; this.off = 0; this.best = 1e9; this.state = 'off'; this.want = false; this.sentT = 0; }
+  get available() { return !globalThis.__EMBED__ && location.protocol.startsWith('http'); }
+  connect() { this.want = true; if (this.ws && this.ws.readyState < 2) return; if (!this.available) { this.state = 'none'; return; } this.set('connecting'); const w = this.ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'); w.onopen = () => { this.tries = 0; this.set('on'); this.hello(); this.ping(); }; w.onmessage = e => { const m = JSON.parse(e.data); if (m.k === 'pong') { const n = performance.now(), r = n - m.c; this.rtt = this.rtt == null ? r : this.rtt * .8 + r * .2; if (m.t) { if (r < this.best * 1.25) { this.best = Math.min(this.best, r) * 1.02; const o = m.t + r / 2000 - n / 1000; this.off = this.synced ? this.off + (o - this.off) * .3 : o; this.synced = true; } } this.online = m.on; } this.on(m); }; w.onclose = () => { this.set('off'); clearTimeout(this.pt); if (this.want) { this.tries = (this.tries || 0) + 1; setTimeout(() => this.want && this.connect(), Math.min(8000, 600 * this.tries)); } }; }
+  set(s) { this.state = s; this.on({ k: 'net', s }); } close() { this.want = false; this.ws?.close(); }
+  hello() { const p = store.d; this.send({ k: 'hello', token: p.token, name: p.look.name, look: p.look, paddle: p.paddle, assist: p.set.assist ? 1 : 0 }); }
+  send(m) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); }
+  ping() { clearTimeout(this.pt); this.send({ k: 'ping', c: performance.now(), rtt: this.rtt ?? undefined }); this.pt = setTimeout(() => this.ping(), this.fast > 0 ? (this.fast--, 120) : 1500); }
+  resync() { this.synced = false; this.best = 1e9; this.fast = 8; this.ping(); }
+  now() { return performance.now() / 1000 + this.off; }
+}
+/** same surface as Match, driven by server events */
+export class NetMatch {
+  constructor(net, msg) { this.net = net; this.me = msg.side; this.o = msg.o; this.to = msg.o.to; this.bestOf = msg.o.bestOf; this.P = msg.players.map(q => ({ name: q.name, x: 0, z: 1.95, vx: 0, vz: 0, mx: 0, mz: 0, plan: null, vmax: 3.6, assist: q.assist, sx: 0, sz: 1.95 })); this.t = msg.t; this.ball = { p: [0, 1, 0], v: [0, 0, 0], w: [0, 0, 0] }; this.score = [0, 0]; this.games = [0, 0]; this.phase = 'ready'; this.sv = msg.first; this.ends = 0; this.gameNo = 0; this.rally = 0; this.hitter = -1; this.ev = []; this.err = [0, 0, 0]; this.froze = 0; this.apply(msg.st, true); net.off = msg.t - performance.now() / 1000; net.synced = false; net.resync(); }
+  apply(s, snap) { this.phase = this.phase === 'rally' && s.ph === 'toss' ? 'rally' : s.ph; this.sv = s.sv; this.score = s.sc; this.games = s.gm; this.gameNo = s.no; this.ends = s.en; if (s.ph !== 'rally') this.rally = s.ra; s.P.forEach((q, i) => { const p = this.P[i], d = Math.max(0, Math.min(.25, this.t - s.t)); p.sx = q[0] + q[2] * d; p.sz = q[1] + q[3] * d; p.svx = q[2]; p.svz = q[3]; if (snap) { p.x = p.sx; p.z = p.sz; } }); }
+  recv(m) { if (m.k === 'st') this.apply(m); if (m.k === 'ev') { this.score = m.sc; this.games = m.gm; for (const e of m.e) this.event(e); } }
+  setBall(e) { const old = this.ball.p, b = { p: [...e.p], v: [...e.v], w: [...e.w] }; let d = Math.max(0, Math.min(.3, this.t - e.t)); while (d > DT) { stepBall(b, DT); d -= DT; } this.ball = b; const er = old.map((v, i) => v + this.err[i] - b.p[i]); this.err = Math.hypot(...er) < 2.6 ? er : [0, 0, 0]; }
+  event(e) { if (e.k === 'swing' && e.side === this.me) return; if (e.k === 'toss') { this.phase = 'toss'; this.hold(); this.ball.v = [0, 3.05, 0]; } if (e.k === 'hit') { this.setBall(e); this.phase = 'rally'; this.rally = e.rally; this.hitter = e.side; this.P.forEach(p => p.plan = null); this.sw = null; this.froze = 0; } if (e.k === 'ball') this.setBall(e); if (e.k === 'plan') this.P[e.side].plan = e.plan; if (e.k === 'whiff' && e.side === this.me) this.sw = null; if (e.k === 'point' || e.k === 'let') this.phase = 'dead'; if (e.k === 'serve') { this.phase = 'ready'; this.sv = e.side; this.rally = 0; this.hitter = -1; this.P.forEach(p => p.plan = null); this.err = [0, 0, 0]; } if (e.k === 'game' || e.k === 'ends') this.ends = e.ends; if (e.k === 'match') this.phase = 'over'; this.ev.push(e); }
+  hold() { const p = this.P[this.sv]; this.ball = { p: flip([p.x - .05, 1.04, p.z - .42], this.sv), v: [0, 0, 0], w: [0, 0, 0] }; }
+  move(side, x, z, r) { const p = this.P[side]; p.mx = x; p.mz = z; const n = performance.now(), k = `${x.toFixed(1)}${z.toFixed(1)}${r ? 1 : 0}`; if (k !== this.lk && n - (this.lt || 0) > 45) { this.lk = k; this.lt = n; this.net.send({ k: 'in', x, z, r: r ? 1 : 0 }); } }
+  swing(side, s, lag = 0) { if (side !== this.me) return; this.net.send({ k: 'swing', s, t: this.t - lag }); if (this.phase === 'rally' && this.hitter !== this.me && !this.sw) { this.sw = this.t; this.ev.push({ k: 'swing', side, t: this.t }); } }
+  update(dt) {
+    const T = this.net.now(); let d = T - this.t; if (d > .5 || d < -.5) { this.t = T; d = 0; } this.t = Math.max(this.t, T); if (d < 0) d = 0;
+    this.P.forEach((p, i) => { const k = 1 - Math.exp(-dt * 14); p.x += (p.svx || 0) * dt; p.z += (p.svz || 0) * dt; p.sx += (p.svx || 0) * dt; p.sz += (p.svz || 0) * dt; p.x += (p.sx - p.x) * k; p.z += (p.sz - p.z) * k; p.vx += ((p.svx || 0) - p.vx) * k; p.vz += ((p.svz || 0) - p.vz) * k; });
+    if (this.phase === 'ready') this.hold(); else if (this.phase !== 'over') { const p = this.P[this.me], lz = this.me >= 0 ? flip(this.ball.p, this.me)[2] : 0; // hold the ball on the racket until the server confirms contact
+      if (this.sw && p && this.hitter !== this.me && this.phase === 'rally' && lz > p.z - .45 && this.froze < .16) { this.froze += d; } else { d += this.froze; this.froze = this.froze ? 0 : 0; if (this.sw && this.t - this.sw > .6) this.sw = null; this.acc = (this.acc || 0) + d; while (this.acc >= DT) { this.acc -= DT; stepBall(this.ball, DT, (k, i) => this.ev.push({ k: k === 'net' ? 'netl' : 'bounce', on: k, p: i.p, speed: i.speed })); } } }
+    const f = Math.exp(-dt * 16); this.err = this.err.map(v => v * f); const e = this.ev; this.ev = []; return e;
+  }
+  view() { const b = this.ball; return { t: this.t, phase: this.phase, ball: { p: b.p.map((v, i) => v + this.err[i]), v: b.v, w: b.w }, P: this.P, score: this.score, games: this.games, sv: this.sv, rally: this.rally, ends: this.ends, gameNo: this.gameNo }; }
+}
