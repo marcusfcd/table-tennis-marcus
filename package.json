@@ -13,11 +13,11 @@
     "test": "node test/sim.mjs && node test/online.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "^6.0.1",
+    "@fontsource/barlow-condensed": "^6.0.1",
+    "esbuild": "^0.24.0",
     "pg": "^8.13.1",
     "three": "^0.170.0",
-    "ws": "^8.18.0",
-    "@fontsource/barlow": "^6.0.1",
-    "@fontsource/barlow-condensed": "^6.0.1",
-    "esbuild": "^0.24.0"
+    "ws": "^8.18.0"
   }
 }

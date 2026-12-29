@@ -42,7 +42,7 @@ The free plan sleeps after a quiet spell, so the first visit can take up to a mi
 
 - `shared/` physics, rules, match engine and CPU opponents. The same code runs in the browser and on the server.
 - `server/` static files, WebSocket rooms, matchmaking, Elo, profiles.
-- `client/` rendering, characters, arenas, input, audio, menus, netcode.
+- `client/` rendering, characters, arenas, input, audio, menus (`shell.js`, `style.css`), netcode.
 - `tools/` generators for the character meshes, crowd sprites and card images. Only needed to change those assets.
 - `test/` `npm test` plays CPU matches and a full online match against the real server.
 
