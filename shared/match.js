@@ -20,19 +20,21 @@ export class Match {
   get server() { if (this.practice) return 0; const [a, b] = this.score, n = a + b, f = (this.first + this.gameNo) % 2, d = this.to - 1; if (this.arcade && this.to < 11) return (f + (n >> 1)) % 2; return a >= d && b >= d ? (f + n) % 2 : (f + (n >> 1)) % 2; }
   startServe(delay = 1) {
     this.phase = 'ready'; this.at = this.t + delay; this.sv = this.server; this.hitter = -1; this.rally = 0; this.touch = false; this.hist = []; this.bn = [];
-    this.P.forEach((p, i) => { p.sw = null; p.plan = null; p.tgt = null; p.last = null; }); this.ball = { p: [0, 1, 0], v: [0, 0, 0], w: [0, 0, 0] }; this.hold(); this.emit('serve', { side: this.sv });
+    this.P.forEach((p, i) => { p.sw = null; p.plan = null; p.tgt = null; p.last = null; p.missed = false; }); this.ball = { p: [0, 1, 0], v: [0, 0, 0], w: [0, 0, 0] }; this.hold(); this.emit('serve', { side: this.sv });
   }
   hold() { const p = this.P[this.sv], s = this.sv; this.ball.p = flip([p.x - .05, 1.04, p.z - .42], s); this.ball.v = [0, 0, 0]; this.ball.w = [0, 0, 0]; }
   local(side) { const b = this.ball; return { p: flip(b.p, side), v: flip(b.v, side), w: flip(b.w, side) }; }
   move(side, mx, mz, run) { const p = this.P[side]; p.mx = clamp(+mx || 0, -1, 1); p.mz = clamp(+mz || 0, -1, 1); p.run = run ? 1 : 0; }
   /** s: {power 0..1, ax -1..1, az -1..1, top -1..1, sd -1..1, lob, smash}; lag: seconds the input is late (network) */
   swing(side, s, lag = 0) {
-    const n = (v, d, a, b) => Number.isFinite(+v) ? clamp(+v, a, b) : d; s = { power: n(s.power, .5, 0, 1), ax: n(s.ax, 0, -1, 1), az: n(s.az, .3, -1, 1), top: n(s.top, .3, -1, 1), sd: n(s.sd, 0, -1, 1), lob: !!s.lob, smash: !!s.smash };
+    const n = (v, d, a, b) => Number.isFinite(+v) ? clamp(+v, a, b) : d; s = { power: n(s.power, .5, 0, 1), ax: n(s.ax, 0, -1, 1), az: n(s.az, .3, -1, 1), top: n(s.top, .3, -1, 1), sd: n(s.sd, 0, -1, 1), lob: !!s.lob, smash: !!s.smash, hx: Number.isFinite(s.hx) ? clamp(s.hx, -3, 3) : null, hy: Number.isFinite(s.hy) ? clamp(s.hy, .2, 2.4) : null };
     lag = clamp(lag, 0, .2);
     if (this.phase === 'ready' && side === this.sv && this.t >= this.at - .3) { this.phase = 'toss'; this.sSwing = s; this.tossT = this.t; this.tap = null; this.ball.v = [0, 3.05, 0]; this.emit('toss', { side }); return true; }
     if (this.phase === 'toss' && side === this.sv) { if (this.tap === null && this.t - this.tossT > .25) { this.tap = this.t - lag; Object.assign(this.sSwing, { power: s.power, ax: s.ax || this.sSwing.ax, top: s.top, sd: s.sd }); } return true; }
     const p = this.P[side]; if (this.phase !== 'rally' || p.cool > this.t - lag || p.sw) return false; p.sw = { ...s, t0: this.t - lag }; this.emit('swing', { side, t0: this.t - lag }); return true;
   }
+  /** choose the side of the paddle for the next ball: 1 forehand, -1 backhand, 0 automatic */
+  setWing(side, v) { const p = this.P[side]; p.wing = v > 0 ? 1 : v < 0 ? -1 : 0; if (this.phase === 'rally' && this.hitter === 1 - side && !p.sw) this.replan(); }
   advance(dt) { this.acc += Math.min(dt, .1); while (this.acc >= DT) { this.acc -= DT; this.step(); } }
   step() {
     this.t += DT; const t = this.t; if (this.phase === 'over') { this.players(); return; } this.play += DT; this.players();
@@ -62,7 +64,7 @@ export class Match {
     while (t < 2.4) {
       let end = false; stepBall(q, h, (k, i) => { if (k === 'table') { if (i.p[2] > 0) n++; else if (n) end = true; } else if (k !== 'net') end = true; }); t += h; if (end || n > 1) break; if (n !== 1) continue;
       const [x, y, z] = q.p; if (z < .62 || q.v[2] < 0 && z < 1) continue; if (y < .5 || y > 2.05 || (y < .8 && z < 1.45)) continue;
-      const fh = x > p.x - .08 + (p.fhPref || 0) * -.35, bx = x - (fh ? .44 : -.24), bz = Math.max(z + .42, 1.56), d = Math.hypot(bx - p.x, bz - p.z), need = d / p.vmax + .06; let c = (y < .98 ? .98 - y : y > 1.28 ? y - 1.28 : 0) * 1.6 - Math.min(.12, Math.max(0, y - 1.05)) + Math.max(0, need - t) * 9 + Math.abs(bz - (1.95 + p.back)) * .35 + d * .12 + (z + .42 < 1.56 ? (1.56 - z - .42) * .25 : 0) + (q.v[1] < 0 ? 0 : .05);
+      const fh = p.wing ? p.wing > 0 : x > p.x - .08 + (p.fhPref || 0) * -.35, bx = x - (fh ? .44 : -.24), bz = Math.max(z + .42, 1.56), d = Math.hypot(bx - p.x, bz - p.z), need = d / p.vmax + .06; let c = (y < .98 ? .98 - y : y > 1.28 ? y - 1.28 : 0) * 1.6 - Math.min(.12, Math.max(0, y - 1.05)) + Math.max(0, need - t) * 9 + Math.abs(bz - (1.95 + p.back)) * .35 + d * .12 + (z + .42 < 1.56 ? (1.56 - z - .42) * .25 : 0) + (q.v[1] < 0 ? 0 : .05);
       if (!best || c < best.c) best = { c, t: this.t + t, x, y, z, bx, bz, fh, w: q.w, v: [...q.v] };
     }
     p.plan = best; return best;
@@ -77,9 +79,11 @@ export class Match {
     const want = Math.max(p.crossT, s.t0 + .07); if (this.t < want) return;
     if (want < this.t - DT * 1.5) { const h = this.hist.find(q => q[0] >= want); if (h) { tc = h[0]; lb = { p: flip(h[1].p, side), v: flip(h[1].v, side), w: flip(h[1].w, side) }; } }
     const dx = lb.p[0] - p.x, dz = lb.p[2] - plane; if (Math.abs(dx) > .98 || dz > .62 || dz < -.62 || lb.p[1] < .3 || lb.p[1] > 2.2) return;
-    const e = p.crossT - (s.t0 + SW), easy = p.assist && !p.ai ? 1.35 : 1, sig = (e > 0 ? .19 : .13) * easy * (this.arcade ? 1.4 : 1) * p.sharp, fh = dx > -.06, stretch = Math.max(0, Math.abs(dx - (fh ? .44 : -.24)) - .16 - p.pad.forgive / 100 * .16) / .5;
+    const e = p.crossT - (s.t0 + SW), easy = p.assist && !p.ai ? 1.35 : 1, sig = (e > 0 ? .19 : .13) * easy * (this.arcade ? 1.4 : 1) * p.sharp, fh = p.wing ? p.wing > 0 : dx > -.06, stretch = Math.max(0, Math.abs(dx - (fh ? .44 : -.24)) - .16 - p.pad.forgive / 100 * .16) / .5;
+    // where on the blade it lands: a paddle placed by hand can find the sweet spot or miss it; an automatic one is always a touch off-centre
+    let off = [0, 0], qC = p.ai ? 1 : .9; if (s.hx != null && s.hy != null && !p.ai) { const ox = lb.p[0] - s.hx, oy = lb.p[1] - s.hy, d = Math.hypot(ox, oy), free = .06 + p.pad.forgive / 100 * .05; if (d > .62) { if (!p.missed) { p.missed = true; this.emit('reach', { side }); } return; } qC = d < free ? 1 : Math.max(.48, 1 - (d - free) * 1.25); off = [clamp(ox / .3, -1, 1), clamp(oy / .3, -1, 1)]; }
     const vi = len(lb.v), mv = Math.hypot(p.vx, p.vz) / 3.6;
-    const qT = Math.exp(-e * e / (sig * sig)), qS = 1 - .75 * Math.min(1, stretch) ** 2, qP = 1 - .30 * clamp((vi - 5) / 12, 0, 1), qM = 1 - .22 * Math.min(1, mv * mv), q = qT * qS * (p.assist && !p.ai ? (1 + qP * qM) / 2 : qP * qM); this.strike(side, lb, s, q, e, fh, stretch); if (tc < this.t - DT) { let n = Math.round((this.t - tc) / DT); while (n-- > 0 && this.phase === 'rally') stepBall(this.ball, DT, (k, i) => this.contact(k, i)); }
+    const qT = Math.exp(-e * e / (sig * sig)), qS = 1 - .75 * Math.min(1, stretch) ** 2, qP = 1 - .30 * clamp((vi - 5) / 12, 0, 1), qM = 1 - .22 * Math.min(1, mv * mv), q = qT * qS * (p.assist && !p.ai ? (1 + qP * qM) / 2 : qP * qM) * qC; p.off = off; p.sweet = qC >= 1 && qT > .8; this.strike(side, lb, s, q, e, fh, stretch); if (tc < this.t - DT) { let n = Math.round((this.t - tc) / DT); while (n-- > 0 && this.phase === 'rally') stepBall(this.ball, DT, (k, i) => this.contact(k, i)); }
   }
   strike(side, b, s, q, e, fh, stretch) {
     const p = this.P[side], pd = p.pad, g = () => gauss(this.rnd), y = b.p[1], vi = len(b.v), inTop = b.w[0]; let kind, pw = s.power * (1 - .35 * Math.min(1, stretch)), over = b.p[2] < 1.32;
@@ -97,13 +101,13 @@ export class Match {
     // the racket is set from how the player *reads* the incoming spin; the real spin decides what happens
     let read = p.read; const sees = len(b.w); if (!p.ai && sees > 200 && (kind === 'block' || (kind === 'drive' && inTop < 0) || (kind === 'push' && inTop > 0))) read -= .16; const seen = { p: b.p, v: b.v, w: mulv(b.w, clamp(1 - .22 * (1 - read) + g() * .85 * (1 - read), .1, 1.8)) };
     const { n, V } = racketFor(seen, v, w), ctl = 1.28 - pd.control / 100 * .55, sg = (.006 + .050 * (1 - q)) * ctl * (.75 + .5 * pw) * (this.arcade ? .7 : 1); let N = [...n];
-    const yaw = g() * sg * 1.9 - (fh ? 1 : -1) * clamp(e, -.2, .3) * .16, pit = g() * sg * .85; N = unit(add(add(N, [1, 0, 0], yaw), [0, 1, 0], pit)); const V2 = mulv(V, (1 - .16 * (1 - q)) * (1 + g() * .02 * ctl)); const sl = len(V2), cap = 25; if (sl > cap) V2.forEach((_, i) => V2[i] *= cap / sl);
+    const yaw = g() * sg * 1.9 - (fh ? 1 : -1) * clamp(e, -.2, .3) * .16, pit = g() * sg * .85; N = unit(add(add(N, [1, 0, 0], yaw), [0, 1, 0], pit)); const V2 = mulv(V, (p.sweet && !p.ai ? 1.05 : 1) * (1 - .16 * (1 - q)) * (1 + g() * .02 * ctl)); const sl = len(V2), cap = 25; if (sl > cap) V2.forEach((_, i) => V2[i] *= cap / sl);
     const o = hitRacket({ p: [...b.p], v: [...b.v], w: [...b.w] }, N, V2); if (o.v[2] > -1.2) o.v[2] = -1.2;
     this.ball = { p: flip(o.p, side), v: flip(o.v, side), w: flip(o.w, side) }; this.vIn = vi; this.netHit = false; this.finishHit(side, kind, q, e, fh, N, V2, b.p);
   }
   finishHit(side, kind, q, e, fh, N, V, lp) {
-    const p = this.P[side], sp = len(this.ball.v), st = this.stats[side]; p.sw = null; p.cool = this.t + .30 + (p.pad.weight - 74) / 21 * .08; p.crossT = null; p.plan = null; p.tgt = null; this.P[1 - side].crossT = null; this.P[1 - side].sw = null; this.lastQ = q; this.hitter = side; this.bn = []; this.hist = []; this.ball.netT = 0; this.rally++; this.longest = Math.max(this.longest, this.rally); st.shots++; st.vsum += sp; st.vmax = Math.max(st.vmax, sp); this.kind = kind; this.wing = fh ? 'fh' : 'bh'; if (this.rally > 1) st[this.wing]++;
-    p.last = { t: this.t, kind, fh, n: N, V, p: lp }; this.replan(); this.emit('hit', { side, kind, q, e, fh, speed: sp, spin: len(this.ball.w), top: -flip(this.ball.w, side)[0], p: [...this.ball.p], v: [...this.ball.v], w: [...this.ball.w], n: N, V, lp, rally: this.rally });
+    const p = this.P[side], sp = len(this.ball.v), st = this.stats[side]; const off = p.off || [0, 0], sweet = !!p.sweet; p.off = null; p.sweet = p.missed = false; p.wing = 0; p.sw = null; p.cool = this.t + .30 + (p.pad.weight - 74) / 21 * .08; p.crossT = null; p.plan = null; p.tgt = null; this.P[1 - side].crossT = null; this.P[1 - side].sw = null; this.lastQ = q; this.hitter = side; this.bn = []; this.hist = []; this.ball.netT = 0; this.rally++; this.longest = Math.max(this.longest, this.rally); st.shots++; st.vsum += sp; st.vmax = Math.max(st.vmax, sp); this.kind = kind; this.wing = fh ? 'fh' : 'bh'; if (this.rally > 1) st[this.wing]++;
+    p.last = { t: this.t, kind, fh, n: N, V, p: lp }; this.replan(); this.emit('hit', { side, kind, q, e, fh, speed: sp, spin: len(this.ball.w), top: -flip(this.ball.w, side)[0], p: [...this.ball.p], v: [...this.ball.v], w: [...this.ball.w], n: N, V, lp, off, sweet, rally: this.rally });
   }
   serveHit() {
     const side = this.sv, p = this.P[side], s = this.sSwing, b = this.local(side), g = () => gauss(this.rnd), pd = p.pad; const e = this.tap == null ? null : this.t - (this.tap + .06), q = e == null ? .82 : Math.exp(-e * e / .018); const long = s.power >= .36, heavy = Math.abs(s.top - .2) + Math.abs(s.sd) > .8, ss = .86 + (pd.spin - 60) / 40 * .3;

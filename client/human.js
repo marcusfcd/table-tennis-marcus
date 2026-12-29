@@ -52,7 +52,7 @@ function jersey(L) {
     if (n === 5) { for (let i = 0; i < 512; i += 34) { x.globalAlpha = .8; x.fillRect(i, 0, 11, 512); } }
     x.globalAlpha = 1; x.restore();
   }
-  if (!L.plain) { x.textAlign = 'center'; x.fillStyle = d; x.font = '700 17px "Barlow Condensed",Arial Narrow,sans-serif'; x.fillText('WORLD TOUR', 256, 118);
+  if (!L.plain) { x.textAlign = 'center'; x.fillStyle = d; x.font = '700 17px "Barlow Condensed",Arial Narrow,sans-serif'; x.fillText('THOMPSON', 256, 118);
   x.font = '700 34px "Barlow Condensed",Arial Narrow,sans-serif'; x.fillText((L.name || '').split(' ').pop().toUpperCase().slice(0, 11), 768, 112); x.font = '800 128px "Barlow Condensed",Arial Narrow,sans-serif'; x.fillText(L.num ?? 7, 768, 222); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
@@ -177,7 +177,7 @@ export class Human {
     for (const s of 'LR') { const sd = s === 'L' ? -1 : 1, c = 'clav.' + s; this.fk(c, 'chest'); const sh = S.shrug?.[s] || 0; R[c].copy(R.chest).multiply(new Q().setFromAxisAngle(Y, (s === 'R' ? 1 : -1) * sh)).multiply(new Q().setFromAxisAngle(Z, (s === 'R' ? -1 : 1) * .05)); this.fk('uarm.' + s, c); }
     const arm = (s, rp, n, up, held) => { const h = this.hd[s], hq = delta(new Q(), h.ax, h.pn, up, n), k = 'hand.' + s; let wr = rp.clone().sub(tmp[5].copy(held).applyQuaternion(hq)); const pole = S['elbow' + s] ? S['elbow' + s] : W(s === 'R' ? .75 : -.75, -1, -.35); wr = this.limb('uarm.' + s, 'larm.' + s, k, wr, pole, tmpPole.set(0, 0, -1)); const lim = R['larm.' + s].angleTo(hq); R[k].copy(hq); this.fk('twist.' + s, 'larm.' + s); R['twist.' + s].copy(R['larm.' + s]); // roll forearm toward the hand
       const fd = tmp[3].copy(J[k]).sub(J['larm.' + s]).normalize().applyQuaternion(R['larm.' + s]); const rel = hq.clone().multiply(R['larm.' + s].clone().invert()), pr = fd.x * rel.x + fd.y * rel.y + fd.z * rel.z; let a = 2 * Math.atan2(pr, rel.w); a = Math.atan2(Math.sin(a), Math.cos(a)); a = clamp(a, -2.4, 2.4); R['twist.' + s].premultiply(new Q().setFromAxisAngle(fd, a * .62)); R['larm.' + s].premultiply(new Q().setFromAxisAngle(fd, a * .22)); return wr; };
-    const rk = this.hd.R; sp.rp ||= S.racket.p.clone(); const rr = S.fast ? 60 : 16; sp.rp.lerp(S.racket.p, k(rr)); sp.up.lerp(S.racket.up, k(S.fast ? 40 : 14)).normalize(); sp.n.lerp(S.racket.n, k(S.fast ? 40 : 14)).normalize(); const N = sp.n.clone().normalize(), U = sp.up.clone().addScaledVector(N, -sp.up.dot(N)).normalize();
+    const rk = this.hd.R; sp.rp ||= S.racket.p.clone(); const rr = S.fast ? 60 : 16; sp.rp.lerp(S.racket.p, k(rr)); sp.up.lerp(S.racket.up, k(S.fast ? 40 : 14)).normalize(); turn(sp.n, S.racket.n, sp.up, k(S.fast ? 26 : 14)); const N = sp.n.clone().normalize(), U = sp.up.clone().addScaledVector(N, -sp.up.dot(N)).normalize();
     const wr = arm('R', sp.rp, N, U, rk.blade); sp.lh ||= S.left.p.clone(); sp.lh.lerp(S.left.p, k(S.left.fast ? 40 : 12)); (sp.ln ||= S.left.n.clone()).lerp(S.left.n, k(12)); (sp.lu ||= S.left.up.clone()).lerp(S.left.up, k(12)); arm('L', sp.lh, sp.ln, sp.lu, this.hd.L.grip);
     for (const s of 'LR') { const h = this.hd[s], hk = 'hand.' + s; for (let i = 1; i < 6; i++) { let pa = hk; F(i).forEach((f, q) => { const n = f + '.' + s; this.fk(n, pa); let a; if (s === 'R') a = i === 1 ? [.25, .5, .9][q] : i === 2 ? [1.0, 1.95, 2.5][q] : [1.2, 2.45, 3.2][q]; else a = (S.leftOpen ? [.12, .2, .25] : [.35, .75, 1.0])[q] * (i === 1 ? .5 : 1 + (i - 2) * .12); R[n].copy(R[hk]).multiply(new Q().setFromAxisAngle(i === 1 && s === 'R' ? h.ax : h.flex, i === 1 && s === 'R' ? -a * .6 : a)); pa = n; }); } }
     // racket
@@ -186,6 +186,8 @@ export class Human {
     const ey = clamp(hy - sp.hy, -.4, .4), ep = clamp(hp - sp.hp, -.3, .3); this.eyes.forEach(e => e.rotation.set(ep, ey, 0)); if (this.wrist) { const a = P['twist.R'].clone().lerp(P['hand.R'], .72), d = P['hand.R'].clone().sub(P['twist.R']).normalize(); this.wrist.matrix.compose(a, new Q().setFromUnitVectors(Y, d), ONE); this.wrist.matrixWorldNeedsUpdate = true; }
   }
 }
+// rotate a toward b; opposite directions turn around the handle, so the paddle flips over instead of getting stuck
+function turn(a, b, up, k) { a.normalize(); const t = b.clone().normalize(), d = clamp(a.dot(t), -1, 1), ang = Math.acos(d); if (ang < 1e-3) return a.copy(t); const ax = d < -.8 ? up.clone().addScaledVector(a, -up.dot(a)) : a.clone().cross(t); if (ax.lengthSq() < 1e-6) ax.set(0, 1, 0); return a.applyAxisAngle(ax.normalize(), ang * k).normalize(); }
 const ONE = new V3(1, 1, 1), tmpPole = new V3();
 let stx; function strandTex() { if (stx) return stx; const c = document.createElement('canvas'); c.width = 128; c.height = 128; const x = c.getContext('2d'), r = mul(3); for (let i = 0; i < 128; i++) { x.fillStyle = `rgb(128,${60 + r() * 136 | 0},235)`; x.fillRect(0, i, 128, 1); } stx = new THREE.CanvasTexture(c); stx.wrapS = stx.wrapT = THREE.RepeatWrapping; stx.repeat.set(1, 3); return stx; }
 export const poseVec = (x, y, z) => new V3(x, y, z);

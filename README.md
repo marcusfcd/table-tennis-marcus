@@ -1,4 +1,4 @@
-# Table Tennis: World Tour
+# Thompson Table Tennis App
 
 A 3D table tennis game for phones, tablets and desktops, with a multiplayer server. One Node process serves the game and runs every online match.
 
@@ -17,26 +17,28 @@ Open two browser windows to play yourself online.
 
 The free plan sleeps after a quiet spell, so the first visit can take up to a minute. Run exactly **one** instance: rooms and matchmaking live in memory.
 
-**Keeping ratings:** add a Postgres database and set `DATABASE_URL` on the service. The table is created on first start. Without it, ratings are stored in a file that the free plan clears on each deploy or sleep. Career progress is saved in each player's browser either way.
+**Keeping ratings:** set `PROFILE_SECRET` to any long random value (Render can generate one). Each player's browser then keeps a signed copy of their rating, which restores it after the server sleeps. For a leaderboard that also survives, set `DATABASE_URL` to a Postgres database.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | 3000 | Set by Render |
 | `DATABASE_URL` | none | Postgres for profiles and ratings |
 | `DATA_DIR` | `./data` | Profile file when there is no database |
-| `RECONNECT_MS` | 20000 | How long a dropped player can rejoin |
+| `PROFILE_SECRET` | random each start | Signs players' saved ratings |
+| `RECONNECT_MS` | 8000 | How long a dropped player has before they forfeit |
 
 ## Controls
 
 | | Touch | Mouse and keyboard | Controller |
 | --- | --- | --- | --- |
-| Swing | Swipe up | Click, or Space / J | A |
-| Power | Swipe speed | Mouse speed, or hold Shift | Right trigger |
-| Aim | Swipe angle | Pointer position, or hold A / D | Right stick |
-| Slice | Swipe down | Right-click or K | X |
-| Sidespin | Curve the swipe | Hold Q or E | Bumpers |
-| Flat, lob | Buttons | L, I | B, Y |
-| Move | Drag or joystick | W A S D | Left stick |
+| Place the paddle | Drag | Move the mouse | Automatic |
+| Swing | Flick | Click, or Space | A |
+| Aim | Flick angle | Hold the button, drag, let go | Right stick |
+| Power | Flick speed | Hold to charge, or Shift | Right trigger |
+| Paddle angle (topspin, flat, slice) | Angle slider | Wheel, or 1 2 3 | D-pad up and down |
+| Flip forehand and backhand | Flip button | F | Left trigger |
+| Sidespin | Curve the flick | Hold Q or E | Bumpers |
+| Lob | Lob button | I | Y |
 
 ## How it is put together
 

@@ -10,6 +10,10 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 22.12.0
+      # Signs the rating record kept in each player's browser, so ratings
+      # survive restarts. Keep it the same between deploys.
+      - key: PROFILE_SECRET
+        generateValue: true
       # Optional: set DATABASE_URL to a Postgres connection string to keep online
       # profiles and ratings across restarts. Without it they live in a file that
       # Render's free plan clears on each deploy or sleep.

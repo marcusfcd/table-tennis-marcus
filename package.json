@@ -16,6 +16,7 @@
     "@fontsource-variable/archivo": "^6.0.1",
     "@fontsource/barlow-condensed": "^6.0.1",
     "esbuild": "^0.24.0",
+    "obscenity": "^0.4.4",
     "pg": "^8.13.1",
     "three": "^0.170.0",
     "ws": "^8.18.0"
